@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Filament card maker</title>
+<meta name="claude:search" content="A parametric generator for 3D-printed filament swatch cards. Type the material, brand, colour name and code, adjust the thickness bars and card size, watch a live 3D preview on a grey stone table, and download STL or 3MF files. Also known as a filament sample card, swatch or colour etalon generator.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Varela+Round&family=Nunito:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1c1d1f);--ink:light-dark(#17181a,#f1f1ef);--soft:light-dark(#5b5e63,#b0b3b8);--line:light-dark(#c9cbce,#46494e);--field:light-dark(#f3f3f1,#292b2e);--bad:light-dark(#b3131b,#ff9a94)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,400px)}
+#stage{position:sticky;top:0;height:100vh;height:100dvh;background:#66686a;color:#fff;overflow:hidden}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#views{position:absolute;left:16px;bottom:16px;display:flex;gap:8px}
+#size{position:absolute;right:16px;bottom:24px;margin:0;font-size:14px;text-shadow:0 1px 3px #000a}
+#views button{background:#17181acc;color:#fff;border-color:#fff6}
+#panel{padding:24px 24px 0}
+h1{font:400 32px/1.05 "Varela Round",Nunito,sans-serif;margin:0 0 18px}
+h2,summary{font-weight:800;font-size:18px;margin:0}
+section,details{border-top:1px solid var(--line);padding:16px 0}
+summary{cursor:pointer;min-height:32px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}
+.wide{grid-column:1/-1}
+label{display:block;font-size:14px;font-weight:700;color:var(--soft)}
+input:not([type=checkbox]),select{display:block;width:100%;height:44px;margin-top:3px;padding:0 10px;font:500 16px Nunito,system-ui,sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px}
+input[type=color]{padding:4px}
+label.tick{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--ink);font-size:16px}
+.tick input{width:20px;height:20px;accent-color:var(--ink)}
+button{min-height:44px;padding:0 14px;font:700 15px Nunito,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+button:hover:not(:disabled){border-color:currentColor}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #2f7df6;outline-offset:2px}
+p{margin:8px 0 0}.note{font-size:14px;color:var(--soft)}
+#chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#chips button{min-height:44px;padding:4px 10px;border:2px solid #0003;border-radius:7px;font:400 13px/1.15 "Varela Round",Nunito,sans-serif;text-align:left}
+#chips button[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#get{position:sticky;bottom:0;margin:0 -24px;padding:12px 24px 16px;background:var(--bg);border-top:1px solid var(--line)}
+#get .files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#get .files button:nth-child(-n+2){background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#errors{color:var(--bad);font-weight:700}#errors:empty,#msg:empty,#notes:empty{display:none}
+@media(max-width:699px){main{display:block}#stage{height:38vh;height:38svh;z-index:2}#panel{padding:20px 16px 0}#get{margin:0 -16px;padding:10px 16px 12px}#views{left:10px;bottom:10px}#size{right:12px;bottom:18px}}
+</style>
+</head>
+<body>
+<main>
+  <div id="stage">
+    <div id="views"><button id="tilt">Angled</button><button id="top">From above</button></div>
+    <p id="size"></p>
+  </div>
+  <form id="panel">
+    <h1>Filament card maker</h1>
+    <section>
+      <h2>Label</h2>
+      <div class="grid">
+        <label>Material<input id="material" maxlength="40"></label>
+        <label>Brand<input id="brand" maxlength="40"></label>
+        <label>Colour name<input id="name" maxlength="40"></label>
+        <label>Code<input id="code" maxlength="40"></label>
+        <label>Card colour<input id="cardColor" type="color"></label>
+        <label>Label colour<input id="textColor" type="color"></label>
+      </div>
+      <p class="note">Colours are for the preview and the 3MF file. STL has no colour.</p>
+      <p class="note" id="notes" role="status"></p>
+    </section>
+    <section>
+      <h2>Thickness bars</h2>
+      <div class="grid">
+        <label>Number of bars<input id="bars" type="number" min="1" max="20" step="1"></label>
+        <label>Bar width, mm<input id="barsWidth" type="number" min="1" step="0.5"></label>
+        <label>Thinnest, mm<input id="barFirst" type="number" min="0.04" step="0.04"></label>
+        <label>Step, mm<input id="barStep" type="number" min="0" step="0.04"></label>
+        <label class="tick wide"><input id="barFlip" type="checkbox">Thickest bar at the top</label>
+      </div>
+      <p class="note" id="list"></p>
+    </section>
+    <details>
+      <summary>Lettering</summary>
+      <div class="grid">
+        <label class="wide">Font<select id="font"><option>Varela Round</option><option value="Nunito ExtraBold">Nunito ExtraBold (also Cyrillic)</option></select></label>
+        <label>Label height, mm<input id="textHeight" type="number" min="0.04" step="0.1"></label>
+        <label>Text size, mm<input id="textSize" type="number" min="1" step="0.2"></label>
+        <label>Line spacing<input id="lineGap" type="number" min="0.8" max="3" step="0.05"></label>
+        <label>Extra thickness, mm<input id="bold" type="number" min="0" max="0.6" step="0.02"></label>
+      </div>
+    </details>
+    <details>
+      <summary>Card size</summary>
+      <div class="grid">
+        <label>Width, mm<input id="width" type="number" min="20" max="300" step="1"></label>
+        <label>Height, mm<input id="height" type="number" min="10" max="300" step="1"></label>
+        <label>Floor under label, mm<input id="floor" type="number" min="0.2" step="0.2"></label>
+        <label>Raised frame, mm<input id="rimHeight" type="number" min="0" step="0.2"></label>
+        <label>Frame width, mm<input id="rim" type="number" min="0.4" step="0.2"></label>
+        <label>Right end, mm<input id="tab" type="number" min="0.4" step="0.5"></label>
+        <label>Corner radius, mm<input id="corner" type="number" min="0.2" step="0.5"></label>
+        <label>Edge chamfer, mm<input id="chamfer" type="number" min="0" step="0.1"></label>
+        <label class="tick wide"><input id="slot" type="checkbox">Hanging hole</label>
+        <label>Hole width, mm<input id="slotWidth" type="number" min="0.5" step="0.5"></label>
+        <label>Hole length, mm<input id="slotLength" type="number" min="0.5" step="0.5"></label>
+      </div>
+      <p class="note">With the raised frame at 0, only the label sits above the card. You can then change filament at that layer and print two colours without an AMS.</p>
+      <div class="row"><button type="button" id="reset">Reset all sizes</button></div>
+    </details>
+    <section>
+      <h2>Cards</h2>
+      <p class="note">Pick a sample to start from; its colours are approximate. Cards you save stay in this browser.</p>
+      <div id="chips"></div>
+      <div class="row"><button type="button" id="save">Save this card</button><button type="button" id="del" hidden>Delete saved card</button></div>
+    </section>
+    <div id="get">
+      <p id="errors" role="alert" style="margin:0 0 8px"></p>
+      <div class="files">
+        <button type="button" data-f="card">Card STL</button>
+        <button type="button" data-f="label">Label STL</button>
+        <button type="button" data-f="both">Both in one STL</button>
+        <button type="button" data-f="3mf">3MF, two parts</button>
+      </div>
+      <p class="note" id="msg" role="status"></p>
+    </div>
+  </form>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
+<script src="fonts.js"></script>
+<script src="card.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), F = window.FilamentCard, D = F.DEFAULTS, keys = Object.keys(D);
+const IDENT = ['material', 'brand', 'name', 'code', 'cardColor', 'textColor'];
+const K = '#17171a', W = '#ffffff';
+const PHOTO = [
+  ['PLA Silk+', 'Oro Caramella', '13405', '#f2b90c', K], ['PLA Silk+', 'Rosso Caramella', '13205', '#c4161f', W],
+  ['PLA Basic', 'Arancione', '10300', '#f47a1c', K], ['PLA Matte', 'Verde Scuro', '11501', '#56632e', W],
+  ['PLA Matte', 'Blu Ghiaccio', '11601', '#a9e0e8', K], ['PLA Basic', 'Viola', '10700', '#6a63b8', W],
+  ['PLA Galaxy', 'Viola', '13602', '#38284f', W], ['PLA Basic', 'Magenta', '10202', '#d63aa5', W],
+  ['PLA Matte', 'Blu Marino', '11600', '#2f86cf', K], ['PETG HF', 'Blu', '33600', '#1f4fb5', W]
+].map(([material, name, code, cardColor, textColor]) => ({ material, brand: 'BAMBU Lab', name, code, cardColor, textColor }));
+
+const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };
+let p = { ...D }, mine = store('filament-cards'), built = null;
+if (!Array.isArray(mine)) mine = [];
+const merge = o => { for (const k of keys) if (o && typeof o[k] === typeof D[k]) p[k] = o[k]; };
+
+// ---- 3D view ----
+let view = null;
+try {
+  const el = $('stage'), r = new THREE.WebGLRenderer({ antialias: true });
+  r.setPixelRatio(Math.min(devicePixelRatio, 2));
+  r.outputEncoding = THREE.sRGBEncoding; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+  el.prepend(r.domElement);
+  r.domElement.setAttribute('role', 'img'); r.domElement.setAttribute('aria-label', '3D preview of the card. Drag to turn it.');
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 1, 3000);
+  cam.up.set(0, 0, 1);                  // before OrbitControls, which reads it once
+  const ctl = new THREE.OrbitControls(cam, r.domElement);
+  scene.background = new THREE.Color('#66686a');
+  ctl.maxPolarAngle = Math.PI * .49;
+  scene.add(new THREE.HemisphereLight('#ffffff', '#8a8a8a', .62));
+  const sun = new THREE.DirectionalLight('#fff6e8', .75);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .03;
+  scene.add(sun, sun.target);
+  // speckled stone, like a tabletop
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'), im = g.createImageData(256, 256);
+  for (let i = 0; i < im.data.length; i += 4) { const v = 118 + (Math.random() + Math.random() - 1) * 34; im.data.set([v, v + 2, v + 3, 255], i); }
+  g.putImageData(im, 0, 0);
+  const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(50, 50); tex.encoding = THREE.sRGBEncoding;
+  const table = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshLambertMaterial({ map: tex }));
+  table.position.z = -.02; table.receiveShadow = true; scene.add(table);
+  const part = () => { const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ roughness: .5, vertexColors: true })); m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
+  const meshes = [part(), part()];
+  let w = 80, h = 38, mode = 'tilt';
+  const draw = () => r.render(scene, cam);
+  const aim = () => {
+    const f = Math.tan(15 * Math.PI / 180), d = Math.max(w / cam.aspect, h * 1.25) / (2 * f) * 1.2 + 8;
+    ctl.target.set(w / 2, h / 2, 0);
+    if (mode === 'top') cam.position.set(w / 2, h / 2 - .01, d); else cam.position.set(w / 2 + d * .2, h / 2 - d * .62, d * .76);
+    ctl.update(); draw();
+  };
+  ctl.addEventListener('start', () => mode === 'free' || (mode = 'free'));
+  ctl.addEventListener('change', draw);
+  const ro = new ResizeObserver(() => { const a = el.clientWidth, b = el.clientHeight; if (!a || !b) return; r.setSize(a, b, false); cam.aspect = a / b; cam.updateProjectionMatrix(); mode === 'free' ? draw() : aim(); });
+  ro.observe(el);
+  // Thin plastic lets the dark table show through, so thin bars look darker.
+  const shade = ([a, b, c]) => {
+    const B = F.layout(p).bars, flat = a[2] === b[2] && b[2] === c[2] && a[2] > 0, x = (a[0] + b[0] + c[0]) / 3;
+    return flat && x > B.x0 && x < B.x1 && B.heights.includes(a[2]) && a[2] < F.layout(p).top ? 1 - .62 * Math.exp(-a[2] * 1.5) : 1;
+  };
+  view = {
+    aim: m => { mode = m; aim(); },
+    show(tris) {
+      tris.forEach((t, i) => {
+        const b = new THREE.BufferGeometry();
+        b.setAttribute('position', new THREE.Float32BufferAttribute(t.flat(2), 3)); b.computeVertexNormals();
+        b.setAttribute('color', new THREE.Float32BufferAttribute(t.flatMap(v => Array(9).fill(i ? 1 : shade(v))), 3));
+        meshes[i].geometry.dispose(); meshes[i].geometry = b;
+      });
+      if (w !== p.width || h !== p.height) { w = p.width; h = p.height; if (mode !== 'free') aim(); }
+      const s = Math.max(w, h);
+      sun.position.set(w / 2 - s * .7, h / 2 + s * .7, s * .8); sun.target.position.set(w / 2, h / 2, 0);
+      Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: s * 4 }); sun.shadow.camera.updateProjectionMatrix();
+    },
+    paint() { meshes[0].material.color.set(p.cardColor).convertSRGBToLinear(); meshes[1].material.color.set(p.textColor).convertSRGBToLinear(); draw(); }
+  };
+} catch (e) { $('views').hidden = true; $('stage').append('The 3D preview needs WebGL. Downloads still work.'); }
+if (view) for (const m of ['tilt', 'top']) $(m).onclick = () => view.aim(m);
+
+// ---- state <-> page ----
+const same = c => IDENT.every(k => c[k] === p[k]);
+function chips() {
+  const all = [...PHOTO, ...mine];
+  $('chips').replaceChildren(...all.map(c => {
+    const b = document.createElement('button'), code = document.createElement('div');
+    b.type = 'button'; b.style.background = c.cardColor; b.style.color = c.textColor;
+    b.append([c.material, c.name].filter(Boolean).join(' ') || 'No name'); code.textContent = c.code; b.append(code);
+    b.setAttribute('aria-pressed', same(c));
+    b.onclick = () => { for (const k of IDENT) p[k] = c[k]; fill(); update(); };
+    return b;
+  }));
+  $('save').disabled = all.some(same);
+  $('del').hidden = !mine.some(same);
+}
+function fill() { for (const k of keys) { const e = $(k); e.type === 'checkbox' ? e.checked = p[k] : e.value = p[k]; } }
+function update() {
+  store('filament-card-current', p);
+  chips();
+  const errors = F.check(p);
+  $('errors').textContent = errors.join(' ');
+  built = null;
+  if (!errors.length) {
+    try {
+      const label = F.buildLabel(p), L = F.layout(p);
+      built = { card: F.buildCard(p), label: label.mesh };
+      $('notes').textContent = label.notes.join(' ');
+      $('list').textContent = 'From top to bottom: ' + L.bars.heights.map(h => +h.toFixed(2)).join(', ') + ' mm';
+      $('size').textContent = `${p.width} × ${p.height} × ${+Math.max(L.top, p.floor + p.textHeight).toFixed(2)} mm`;
+      view?.show([built.card, built.label]);
+    } catch (e) { console.error(e); $('errors').textContent = 'This shape could not be built. Try different sizes.'; }
+  }
+  view?.paint();
+  for (const b of document.querySelectorAll('[data-f]')) b.disabled = !built || (b.dataset.f === 'label' && !built.label.length);
+}
+let raf = 0;
+$('panel').addEventListener('input', e => {
+  const k = e.target.id; if (!(k in D)) return;
+  p[k] = typeof D[k] === 'number' ? e.target.valueAsNumber : typeof D[k] === 'boolean' ? e.target.checked : e.target.value;
+  $('msg').textContent = '';
+  cancelAnimationFrame(raf); raf = requestAnimationFrame(update);
+});
+$('panel').addEventListener('submit', e => e.preventDefault());
+$('reset').onclick = () => { for (const k of keys) if (!IDENT.includes(k)) p[k] = D[k]; fill(); update(); };
+$('save').onclick = () => { mine.push(Object.fromEntries(IDENT.map(k => [k, p[k]]))); store('filament-cards', mine); chips(); };
+$('del').onclick = () => { mine = mine.filter(c => !same(c)); store('filament-cards', mine); chips(); };
+
+// ---- downloads ----
+const inClaude = !!window.claude?.use;
+const saver = inClaude ? window.claude.use('downloads').catch(() => null) : null;
+async function save(filename, data) {
+  if (!inClaude) {                       // opened as an ordinary web page
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 9e3); return;
+  }
+  const d = await saver; if (!d) throw { code: 'unavailable' };
+  await d.save({ filename, data });
+}
+$('get').addEventListener('click', async e => {
+  const f = e.target.dataset?.f; if (!f || !built) return;
+  const base = [p.code, p.material, p.name].map(s => s.trim().replace(/[^\p{L}\p{N}+]+/gu, '-').replace(/^-|-$/g, '')).filter(Boolean).join('_') || 'filament-card';
+  const [file, data] = f === '3mf' ? [`${base}.3mf`, F.threeMF(built.card, built.label, p)]
+    : f === 'both' ? [`${base}.stl`, F.stl(built.card, built.label)] : [`${base}_${f}.stl`, F.stl(built[f])];
+  $('msg').textContent = '';
+  try { await save(file, data); $('msg').textContent = `Saved ${file}`; }
+  catch (x) {
+    $('msg').textContent = x?.code === 'declined' ? 'Download cancelled.' : x?.code === 'rate_limited' ? 'Another download is still open. Finish it, then try again.'
+      : 'This view cannot save files. Open the page in a desktop browser, signed in to Claude.';
+  }
+});
+
+const start = d => { merge(store('filament-card-current')); merge(d?.p); fill(); update(); };
+window.claude?.hot?.snapshot?.(() => ({ p }));
+start();
+window.claude?.hot?.ready?.(d => { if (d?.p) { merge(d.p); fill(); update(); } });
+}
+</script>
+</body>
+</html>
