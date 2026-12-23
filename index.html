@@ -34,14 +34,15 @@ button{min-height:44px;padding:0 14px;font:700 15px Nunito,system-ui,sans-serif;
 button:hover:not(:disabled){border-color:currentColor}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid #2f7df6;outline-offset:2px}
+.lines{display:grid;gap:6px}.lines label{display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center}.lines input:not([type=checkbox]){margin:0}
 p{margin:8px 0 0}.note{font-size:14px;color:var(--soft)}
 #chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 #chips button{min-height:44px;padding:4px 10px;border:2px solid #0003;border-radius:7px;font:400 13px/1.15 "Varela Round",Nunito,sans-serif;text-align:left}
 #chips button[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 #get{position:sticky;bottom:0;margin:0 -24px;padding:12px 24px 16px;background:var(--bg);border-top:1px solid var(--line)}
-#get .files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#get .files button:nth-child(-n+2){background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#get .files{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#get .files button{padding:0 6px;font-size:14px;line-height:1.15}
+#get .files button:first-child{grid-column:1/-1;font-size:16px;background:var(--ink);color:var(--bg);border-color:var(--ink)}
 #errors{color:var(--bad);font-weight:700}#errors:empty,#msg:empty,#notes:empty{display:none}
 @media(max-width:699px){main{display:block}#stage{height:38vh;height:38svh;z-index:2}#panel{padding:20px 16px 0}#get{margin:0 -16px;padding:10px 16px 12px}#views{left:10px;bottom:10px}#size{right:12px;bottom:18px}}
 </style>
@@ -57,14 +58,18 @@ p{margin:8px 0 0}.note{font-size:14px;color:var(--soft)}
     <section>
       <h2>Label</h2>
       <div class="grid">
-        <label>Material<input id="material" maxlength="40"></label>
-        <label>Brand<input id="brand" maxlength="40"></label>
-        <label>Colour name<input id="name" maxlength="40"></label>
-        <label>Code<input id="code" maxlength="40"></label>
+        <div class="lines wide">
+          <label><span>Line 1</span><input id="material" maxlength="40" placeholder="Material"></label>
+          <label><span>Line 2</span><input id="brand" maxlength="40" placeholder="Brand"></label>
+          <label><span>Line 3</span><input id="name" maxlength="40" placeholder="Colour name"></label>
+          <label><span>Line 4</span><input id="extra" maxlength="40" placeholder="Empty"></label>
+          <label><span>Line 5</span><input id="code" maxlength="40" placeholder="Code"></label>
+        </div>
+        <label class="tick wide"><input id="inset" type="checkbox">Inset label, level with the frame</label>
         <label>Card colour<input id="cardColor" type="color"></label>
         <label>Label colour<input id="textColor" type="color"></label>
       </div>
-      <p class="note">Colours are for the preview and the 3MF file. STL has no colour.</p>
+      <p class="note">The 3MF puts the card on filament 1 and the label on filament 2. STL files cannot store colours.</p>
       <p class="note" id="notes" role="status"></p>
     </section>
     <section>
@@ -103,7 +108,7 @@ p{margin:8px 0 0}.note{font-size:14px;color:var(--soft)}
         <label>Hole width, mm<input id="slotWidth" type="number" min="0.5" step="0.5"></label>
         <label>Hole length, mm<input id="slotLength" type="number" min="0.5" step="0.5"></label>
       </div>
-      <p class="note">With the raised frame at 0, only the label sits above the card. You can then change filament at that layer and print two colours without an AMS.</p>
+      <p class="note">With the raised frame at 0, and the label not inset, only the label sits above the card. You can then change filament at that layer and print two colours without an AMS.</p>
       <div class="row"><button type="button" id="reset">Reset all sizes</button></div>
     </details>
     <section>
@@ -115,10 +120,10 @@ p{margin:8px 0 0}.note{font-size:14px;color:var(--soft)}
     <div id="get">
       <p id="errors" role="alert" style="margin:0 0 8px"></p>
       <div class="files">
+        <button type="button" data-f="3mf">Two-colour 3MF (card + label)</button>
         <button type="button" data-f="card">Card STL</button>
         <button type="button" data-f="label">Label STL</button>
-        <button type="button" data-f="both">Both in one STL</button>
-        <button type="button" data-f="3mf">3MF, two parts</button>
+        <button type="button" data-f="both">Single-colour STL</button>
       </div>
       <p class="note" id="msg" role="status"></p>
     </div>
@@ -133,7 +138,7 @@ p{margin:8px 0 0}.note{font-size:14px;color:var(--soft)}
 <script>
 {
 const $ = id => document.getElementById(id), F = window.FilamentCard, D = F.DEFAULTS, keys = Object.keys(D);
-const IDENT = ['material', 'brand', 'name', 'code', 'cardColor', 'textColor'];
+const IDENT = ['material', 'brand', 'name', 'extra', 'code', 'cardColor', 'textColor'];
 const K = '#17171a', W = '#ffffff';
 const PHOTO = [
   ['PLA Silk+', 'Oro Caramella', '13405', '#f2b90c', K], ['PLA Silk+', 'Rosso Caramella', '13205', '#c4161f', W],
@@ -212,7 +217,7 @@ try {
 if (view) for (const m of ['tilt', 'top']) $(m).onclick = () => view.aim(m);
 
 // ---- state <-> page ----
-const same = c => IDENT.every(k => c[k] === p[k]);
+const same = c => IDENT.every(k => (c[k] ?? D[k]) === p[k])      // cards saved before line 4 existed lack it;
 function chips() {
   const all = [...PHOTO, ...mine];
   $('chips').replaceChildren(...all.map(c => {
@@ -220,7 +225,7 @@ function chips() {
     b.type = 'button'; b.style.background = c.cardColor; b.style.color = c.textColor;
     b.append([c.material, c.name].filter(Boolean).join(' ') || 'No name'); code.textContent = c.code; b.append(code);
     b.setAttribute('aria-pressed', same(c));
-    b.onclick = () => { for (const k of IDENT) p[k] = c[k]; fill(); update(); };
+    b.onclick = () => { for (const k of IDENT) p[k] = c[k] ?? D[k]; fill(); update(); };
     return b;
   }));
   $('save').disabled = all.some(same);
@@ -236,10 +241,10 @@ function update() {
   if (!errors.length) {
     try {
       const label = F.buildLabel(p), L = F.layout(p);
-      built = { card: F.buildCard(p), label: label.mesh };
+      built = { card: F.buildCard(p, label), label: label.mesh };
       $('notes').textContent = label.notes.join(' ');
       $('list').textContent = 'From top to bottom: ' + L.bars.heights.map(h => +h.toFixed(2)).join(', ') + ' mm';
-      $('size').textContent = `${p.width} × ${p.height} × ${+Math.max(L.top, p.floor + p.textHeight).toFixed(2)} mm`;
+      $('size').textContent = `${p.width} × ${p.height} × ${+(p.inset ? L.top : Math.max(L.top, p.floor + p.textHeight)).toFixed(2)} mm`;
       view?.show([built.card, built.label]);
     } catch (e) { console.error(e); $('errors').textContent = 'This shape could not be built. Try different sizes.'; }
   }

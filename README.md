@@ -5,8 +5,9 @@ bars of increasing thickness on the right (0.2 to 1.4 mm by default). Set the te
 3D preview, and download STL or 3MF files.
 
 - **Card STL** and **Label STL** share the same origin, so they line up when loaded together as parts of one object.
-- **3MF** holds both as named parts.
-- With **Raised frame** set to 0, only the label sits above the card, so a filament change at that layer gives two colours without an AMS.
+- **Two-colour 3MF** holds both as parts of one object: card on filament 1, label on filament 2 (Bambu Studio, OrcaSlicer). STL cannot store this.
+- **Inset label** sinks the text into the card so that it ends level with the frame.
+- With **Raised frame** set to 0 and the label not inset, only the label sits above the card, so a filament change at that layer gives two colours without an AMS.
 
 ## Run
 

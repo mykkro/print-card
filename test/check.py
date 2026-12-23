@@ -8,4 +8,7 @@ for f in sorted(glob.glob(sys.argv[1] + '/*.stl')):
 c = trimesh.load(sys.argv[1] + '/default.card.stl')
 o = [[60, 34 * (6.5 - i) / 7 + 2, 9] for i in range(7)]
 print('bars', [round(float(c.ray.intersects_location([p], [[0, 0, -1]])[0][:, 2].max()), 3) for p in o])
-sys.exit(bad)
+a, b, solid = (trimesh.load(sys.argv[1] + f) for f in ('/inset.card.stl', '/inset.label.stl', '/empty.card.stl'))
+fits = abs(a.volume + b.volume - solid.volume) < 1e-2 and abs(a.bounds[1][2] - b.bounds[1][2]) < 1e-6
+print('inset label fills its pocket exactly and ends level with the frame:', fits)
+sys.exit(bad + (not fits))

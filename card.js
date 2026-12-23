@@ -8,9 +8,9 @@
   const q = v => Math.round(v * SCALE) / SCALE;
 
   const DEFAULTS = {
-    material: 'PLA Silk+', brand: 'BAMBU Lab', name: 'Oro Caramella', code: '13405',
+    material: 'PLA Silk+', brand: 'BAMBU Lab', name: 'Oro Caramella', extra: '', code: '13405',
     cardColor: '#f2b90c', textColor: '#17171a',
-    font: 'Varela Round', textSize: 5.2, lineGap: 1.2, bold: 0.12, textHeight: 0.4,
+    font: 'Varela Round', textSize: 5.2, lineGap: 1.2, bold: 0.12, textHeight: 0.4, inset: false,
     bars: 7, barFirst: 0.2, barStep: 0.2, barFlip: false, barsWidth: 20,
     width: 80, height: 38, floor: 1.6, rimHeight: 0.4, rim: 2, tab: 9, corner: 3, chamfer: 0.4,
     slot: true, slotWidth: 3, slotLength: 10
@@ -89,6 +89,7 @@
       if (typeof DEFAULTS[k] === 'number' && !Number.isFinite(p[k])) return ['Fill in every number field.'];
     if (!Number.isInteger(p.bars) || p.bars < 1 || p.bars > 20) return ['Use between 1 and 20 bars.'];
     if (p.floor <= 0 || p.rimHeight < 0 || p.textHeight <= 0 || p.rim < 0.4) e.push('Floor and label height must be above 0, and the frame at least 0.4 mm wide.');
+    if (p.inset && q(L.top - p.textHeight) < 0.2) e.push(`An inset label ${p.textHeight} mm deep leaves too little card under it. Use a lower label height.`);
     if (min <= 0) e.push('The thinnest bar must be thicker than 0.');
     if (max > L.top) e.push(`The thickest bar (${max} mm) is taller than the card (${L.top} mm). Raise the floor or use fewer bars.`);
     if (p.height - 2 * p.rim < 5 || L.label.x1 - L.label.x0 < 5) e.push('There is no room left for the label. Make the card larger or the bars narrower.');
@@ -107,7 +108,8 @@
   const slotInset = p => Math.max(p.rim + 1, p.corner);
 
   // ---------- card body ----------
-  function buildCard(p) {
+  // `label` is buildLabel's result; an inset label needs matching pockets cut into the card.
+  function buildCard(p, label) {
     const out = [], L = layout(p), T = L.top;
     const c = Math.max(0, Math.min(p.chamfer, p.corner - 0.05));
     const ring = d => roundRect(0, 0, p.width, p.height, p.corner, d, 10);
@@ -128,11 +130,22 @@
       holesTop.push(s); holesBottom.push(s);
     }
 
-    const { x0, y0, x1, y1 } = L.label, F = q(p.floor);
+    const { x0, y0, x1, y1 } = L.label, F = p.inset ? T : q(p.floor);  // inset: the label area is level with the frame
     const box = [[x0, y0], [x0, y1], [x1, y1], [x1, y0]];          // clockwise: solid on the left
     holesTop.push(box);
     if (F < T) box.forEach((a, i) => wall(out, a, box[(i + 1) % 4], [F, T], [F, T]));
-    face(out, [...box].reverse(), [], F, true);
+    if (p.inset) {
+      const z = label.z0;
+      face(out, [...box].reverse(), label.shapes.map(s => [...s.outer].reverse()), T, true);
+      for (const { outer, holes } of label.shapes) {
+        for (const c of [outer, ...holes]) {
+          const k = [...c].reverse();
+          k.forEach((a, i) => wall(out, a, k[(i + 1) % k.length], [z, T], [z, T]));
+        }
+        face(out, outer, holes, z, true);                        // pocket floor
+        for (const h of holes) face(out, [...h].reverse(), [], T, true);   // islands such as the middle of an O
+      }
+    } else face(out, [...box].reverse(), [], F, true);
 
     const B = L.bars, h = B.heights, n = h.length;
     const near = j => [h[j - 1], h[j]].filter(z => z !== undefined);
@@ -194,13 +207,13 @@
 
   function buildLabel(p) {
     const out = [], notes = [], missing = new Set(), L = layout(p).label;
-    const set = fontSet(p.font), pad = 1.6, CAP = 0.72, DESC = 0.24;
+    const set = fontSet(p.font), pad = 1.6, CAP = 0.72;
     const W = L.x1 - L.x0 - 2 * pad - 2 * p.bold, H = L.y1 - L.y0 - 2 * pad - 2 * p.bold;
-    const body = [p.material, p.brand, p.name].filter(s => s.trim()), code = p.code.trim();
-    const rows = body.length + (code ? 1 : 0);
-    if (!rows) return { mesh: out, notes: ['The label is empty.'] };
-    // Height needed: caps of the first line, then one line gap per further line, then the descender.
-    const need = CAP + (rows - 1) * p.lineGap + (code ? 0 : DESC);
+    // Five fixed rows: an empty one leaves a gap. Empty rows at the end take no room.
+    const rows = [p.material, p.brand, p.name, p.extra, p.code].map(s => s.trim());
+    while (rows.length && !rows[rows.length - 1]) rows.pop();
+    if (!rows.length) return { mesh: out, shapes: [], z0: 0, notes: ['The label is empty.'] };
+    const need = CAP + (rows.length - 1) * p.lineGap;
     let size = p.textSize;
     if (size * need > H) { size = H / need; notes.push(`Text reduced to ${size.toFixed(1)} mm so that all lines fit.`); }
     const all = [];
@@ -213,8 +226,7 @@
       for (const c of s.paths) all.push(c.map(([a, b]) => ({ X: Math.round((x + (a - s.min) * k) * SCALE), Y: Math.round((base + b * k) * SCALE) })));
     };
     const first = L.y1 - pad - p.bold - CAP * size;
-    body.forEach((t, i) => place(t, first - i * p.lineGap * size));
-    if (code) place(code, L.y0 + pad + p.bold);
+    rows.forEach((t, i) => t && place(t, first - i * p.lineGap * size));
     if (missing.size) notes.push(`This font has no ${[...missing].join(' ')} character, so it was left out.`);
 
     const C = ClipperLib, NZ = C.PolyFillType.pftNonZero;
@@ -233,15 +245,16 @@
       shapes = r;
     }
     shapes = C.Clipper.CleanPolygons(shapes, 0.004 * SCALE).filter(s => s.length > 2);
-    const z0 = q(p.floor), z1 = q(p.floor + p.textHeight);
+    const z1 = p.inset ? layout(p).top : q(p.floor + p.textHeight), z0 = q(z1 - p.textHeight), solids = [];
     for (const ex of C.JS.PolyTreeToExPolygons(union(shapes, true))) {
       const pts = (c, ccw) => { const a = c.map(v => [v.X / SCALE, v.Y / SCALE]); return C.Clipper.Orientation(c) === ccw ? a : a.reverse(); };
       const outer = pts(ex.outer, true), holes = ex.holes.map(h => pts(h, false));
+      solids.push({ outer, holes });
       for (const c of [outer, ...holes]) c.forEach((a, i) => wall(out, a, c[(i + 1) % c.length], [z0, z1], [z0, z1]));
       face(out, outer, holes, z1, true);
       face(out, outer, holes, z0, false);
     }
-    return { mesh: out, notes };
+    return { mesh: out, shapes: solids, z0, notes };
   }
 
   // ---------- files ----------
@@ -259,6 +272,8 @@
     return buf;
   }
 
+  // Two named parts in one object. Metadata/model_settings.config is what Bambu Studio and OrcaSlicer
+  // read to give each part its own filament: card = 1, label = 2.
   function threeMF(card, label, p) {
     const esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
     const mesh = tris => {
@@ -267,17 +282,24 @@
       const ts = tris.map(t => { const [a, b, c] = t.map(id); return `<triangle v1="${a}" v2="${b}" v3="${c}"/>`; });
       return `<mesh><vertices>${vs.join('')}</vertices><triangles>${ts.join('')}</triangles></mesh>`;
     };
+    const title = esc([p.code, p.name].map(s => s.trim()).filter(Boolean).join(' ') || 'Filament card');
     const parts = [['Card', card], ['Label', label]].filter(x => x[1].length);
     const model = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
 <basematerials id="10"><base name="Card" displaycolor="${p.cardColor.toUpperCase()}FF"/><base name="Label" displaycolor="${p.textColor.toUpperCase()}FF"/></basematerials>
 ${parts.map(([n, m], i) => `<object id="${i + 1}" name="${n}" type="model" pid="10" pindex="${i}">${mesh(m)}</object>`).join('\n')}
-<object id="3" name="${esc([p.code, p.name].filter(Boolean).join(' ') || 'Filament card')}" type="model"><components>${parts.map((_, i) => `<component objectid="${i + 1}"/>`).join('')}</components></object>
+<object id="3" name="${title}" type="model"><components>${parts.map((_, i) => `<component objectid="${i + 1}"/>`).join('')}</components></object>
 </resources><build><item objectid="3"/></build></model>`;
     return zip({
-      '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>',
+      '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="config" ContentType="text/xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>',
       '_rels/.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
-      '3D/3dmodel.model': model
+      '3D/3dmodel.model': model,
+      'Metadata/model_settings.config': `<?xml version="1.0" encoding="UTF-8"?>
+<config>
+<object id="3"><metadata key="name" value="${title}"/><metadata key="extruder" value="1"/>
+${parts.map(([n], i) => `<part id="${i + 1}" subtype="normal_part"><metadata key="name" value="${n}"/><metadata key="extruder" value="${i + 1}"/></part>`).join('\n')}
+</object>
+</config>`
     });
   }
 
